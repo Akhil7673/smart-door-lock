@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Door Lock Control</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            max-width: 500px;
+            width: 100%;
+            text-align: center;
+        }
+        h1 { color: #333; margin-bottom: 10px; font-size: 2.5em; }
+        .subtitle { color: #666; margin-bottom: 30px; font-size: 1.1em; }
+        .status { 
+            background: #f8f9fa; 
+            padding: 15px; 
+            border-radius: 10px; 
+            margin: 20px 0; 
+            font-size: 1.1em; 
+            border-left: 4px solid #007bff; 
+        }
+        .status.offline { border-left-color: #dc3545; background: #ffe6e6; }
+        .status.online { border-left-color: #28a745; background: #e6ffe6; }
+        .control-buttons { display: grid; gap: 15px; margin: 30px 0; }
+        .btn { 
+            padding: 18px 30px; 
+            font-size: 1.2em; 
+            border: none; 
+            border-radius: 12px; 
+            cursor: pointer; 
+            transition: all 0.3s ease; 
+            font-weight: 600; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            gap: 10px; 
+        }
+        .btn-open { background: #28a745; color: white; }
+        .btn-close { background: #dc3545; color: white; }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,0.2); }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+        .password-section { margin: 20px 0; }
+        .password-input { 
+            width: 100%; 
+            padding: 15px; 
+            border: 2px solid #ddd; 
+            border-radius: 10px; 
+            font-size: 1.1em; 
+            margin-bottom: 10px; 
+        }
+        .connection-info { 
+            background: #e9ecef; 
+            padding: 15px; 
+            border-radius: 10px; 
+            margin-top: 20px; 
+            font-size: 0.9em; 
+            color: #666; 
+        }
+        .ip-display { 
+            background: #d1ecf1; 
+            padding: 10px; 
+            border-radius: 5px; 
+            margin: 10px 0;
+            font-family: monospace;
+        }
+        .loading { animation: pulse 1.5s infinite; }
+        @keyframes pulse {
+            0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔒 Smart Door Lock</h1>
+        <p class="subtitle">Control your door from anywhere in the world</p>
+        
+        <div id="status" class="status">
+            🔄 Checking ESP connection...
+        </div>
+
+        <div class="ip-display">
+            <strong>Current ESP IP:</strong> <span id="currentIp">Waiting for registration...</span>
+        </div>
+
+        <div class="password-section">
+            <input type="password" id="password" class="password-input" placeholder="Enter dashboard password">
+        </div>
+
+        <div class="control-buttons">
+            <button class="btn btn-open" onclick="controlLock('open')" disabled>
+                <span>🔓</span> Open Lock
+            </button>
+            <button class="btn btn-close" onclick="controlLock('close')" disabled>
+                <span>🔐</span> Close Lock
+            </button>
+        </div>
+
+        <div class="connection-info">
+            <strong>How it works:</strong>
+            <div>1. ESP8266 automatically registers its IP with this dashboard</div>
+            <div>2. Dashboard communicates with ESP through your local network</div>
+            <div>3. You control everything through this web interface</div>
+        </div>
+    </div>
+
+    <script>
+        let isOnline = false;
+
+        // Check ESP status
+        async function checkStatus() {
+            try {
+                const response = await fetch('/api/status');
+                const data = await response.json();
+                
+                const statusDiv = document.getElementById('status');
+                const buttons = document.querySelectorAll('.btn');
+                
+                if (data.status === 'online') {
+                    statusDiv.innerHTML = '✅ <strong>Online</strong> - Connected to ESP8266';
+                    statusDiv.className = 'status online';
+                    isOnline = true;
+                    
+                    // Enable buttons if password is entered
+                    const password = document.getElementById('password').value;
+                    if (password.length > 0) {
+                        buttons.forEach(btn => btn.disabled = false);
+                    }
+                } else {
+                    statusDiv.innerHTML = '❌ <strong>Offline</strong> - ESP8266 not reachable';
+                    statusDiv.className = 'status offline';
+                    isOnline = false;
+                    buttons.forEach(btn => btn.disabled = true);
+                }
+            } catch (error) {
+                console.error('Status check failed:', error);
+            }
+        }
+
+        // Get current ESP IP
+        async function getCurrentIp() {
+            try {
+                const response = await fetch('/api/current-ip');
+                const data = await response.json();
+                document.getElementById('currentIp').textContent = data.currentIp;
+            } catch (error) {
+                console.error('Failed to get IP:', error);
+            }
+        }
+
+        // Control lock
+        async function controlLock(action) {
+            if (!isOnline) {
+                alert('ESP8266 is offline. Please check connection.');
+                return;
+            }
+
+            const password = document.getElementById('password').value;
+            if (!password) {
+                alert('Please enter the dashboard password');
+                return;
+            }
+
+            const button = event.target;
+            const originalText = button.innerHTML;
+            
+            button.innerHTML = '<span class="loading">⏳</span> Processing...';
+            button.disabled = true;
+
+            try {
+                const response = await fetch('/api/control', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action, password })
+                });
+
+                const data = await response.json();
+                
+                if (data.success) {
+                    alert(`✅ ${data.message}`);
+                } else {
+                    alert(`❌ ${data.message}`);
+                }
+            } catch (error) {
+                alert('❌ Failed to communicate with server');
+            } finally {
+                button.innerHTML = originalText;
+                button.disabled = false;
+            }
+        }
+
+        // Enable buttons when password is entered
+        document.getElementById('password').addEventListener('input', function(e) {
+            const buttons = document.querySelectorAll('.btn');
+            const hasPassword = e.target.value.length > 0;
+            buttons.forEach(btn => {
+                btn.disabled = !hasPassword || !isOnline;
+            });
+        });
+
+        // Initial checks
+        checkStatus();
+        getCurrentIp();
+        
+        // Continue checking
+        setInterval(checkStatus, 5000);
+        setInterval(getCurrentIp, 10000);
+    </script>
+</body>
+</html>
